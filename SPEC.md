@@ -1,0 +1,135 @@
+# ソフトウェア開発仕様書：画面領域監視・文字列検知音声通知ツール
+
+## 1. プロジェクト概要
+Windowsデスクトップ上の任意の矩形領域（ROI: Region of Interest）をユーザーにGUIで指定させ、その領域内に特定の文字列が出現した瞬間に音声通知を行う常駐型デスクトップアプリケーション。
+
+## 2. 技術スタック・開発環境
+AIによる実装を前提とし、外部NuGetパッケージへの依存を最小限（またはゼロ）に抑え、Windows標準APIで完結させる構成とする。
+
+* **言語 / フレームワーク:** C# 12 / .NET 8.0 (`net8.0-windows10.0.19041.0` 以上)
+* **UIフレームワーク:** WPF (Windows Presentation Foundation)
+* **OCRエンジン:** Windows標準API (`Windows.Media.Ocr.OcrEngine`)
+* **画面キャプチャ:** `System.Drawing.Common` (`Graphics.CopyFromScreen`)
+* **音声再生:** `System.Media.SoundPlayer` (WAV再生) および `System.Speech.Synthesis.SpeechSynthesizer` (テキスト読み上げ)
+* **設定保存:** `System.Text.Json` (ローカルJSONファイル)
+
+> **【AI実装者への重要指示】**
+> `.csproj` の `<TargetFramework>` は必ず `net8.0-windows10.0.19041.0`（またはそれ以降のWindows 10/11 SDKバージョン）を指定し、WinRT API (`Windows.Media.Ocr`, `Windows.Graphics.Imaging`) を直接呼び出せるようにすること。また、`System.Drawing.Common` および `System.Speech` が必要な場合は `.csproj` にパッケージ参照を明記すること。
+
+---
+
+## 3. システム要件・非機能要件
+
+1. **高DPI・マルチモニター完全対応:**
+   * `app.manifest` にて `PerMonitorV2` を有効化すること。
+   * メインモニターの左や上に配置されたサブモニター（**マイナス座標**が発生する環境）でも、範囲選択枠の描画と画面キャプチャの座標が1ピクセルもズレないこと。
+2. **低CPU負荷設計（差分スキップ機構）:**
+   * 監視ループ内で毎フレームOCRを実行せず、前回キャプチャした画像のピクセルデータ（バイト配列）と今回の画像を比較し、**変化がない場合はOCR処理をスキップ**すること。
+3. **非同期処理とUIスレッドの分離:**
+   * 監視ループはバックグラウンドスレッド（`Task.Run` + `PeriodicTimer` + `CancellationToken`）で実行し、メインウィンドウのUI操作をブロックしないこと。
+4. **単一ファイル発行対応:**
+   * `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` で単一の `.exe` ファイルとしてビルド可能であること。
+
+---
+
+## 4. 機能仕様
+
+### 4.1 画面範囲選択オーバーレイ機能 (`RegionSelectorWindow`)
+* **起動:** メイン画面の「範囲指定」ボタン押下で起動。
+* **表示仕様:**
+  * 仮想スクリーン全体（`SystemParameters.VirtualScreenLeft`, `SystemParameters.VirtualScreenTop`, `SystemParameters.VirtualScreenWidth`, `SystemParameters.VirtualScreenHeight`）を覆う、枠線なし（`WindowStyle="None"`）・最前面（`Topmost="True"`）・半透明黒背景（`AllowsTransparency="True"`, `Background="#4D000000"`）のウィンドウを生成する。
+* **操作仕様:**
+  * マウス左ボタン押下（`MouseLeftButtonDown`）で始点を記録。
+  * マウス移動（`MouseMove`）で選択範囲を赤い枠線（`Rectangle`）でリアルタイム描画し、現在の選択サイズ（`W x H`）をテキスト表示する。
+  * マウス左ボタン離上（`MouseLeftButtonUp`）で確定し、物理ピクセル単位の絶対座標 `Rect(X, Y, Width, Height)` を返す。
+  * `Esc` キー押下または右クリックでキャンセル。
+* **DPI変換処理:**
+  * WPFの論理座標（DIP）と `Graphics.CopyFromScreen` が要求する物理ピクセル座標のズレを防ぐため、`PresentationSource.FromVisual(this).CompositionTarget.TransformToDevice` を用いて物理ピクセル座標へ変換すること。
+
+### 4.2 監視・OCRエンジン機能 (`ScreenCaptureHelper` / `OcrService`)
+* **キャプチャ処理:**
+  * 指定された物理座標 `System.Drawing.Rectangle` を `Bitmap` にキャプチャする。
+* **画像前処理（精度向上）:**
+  * 小さな文字の認識率を高めるため、キャプチャした画像が小さい場合（例: 高さ100px未満）はバイキュービック補間（`InterpolationMode.HighQualityBicubic`）で **2倍に拡大** するオプションを設ける。
+  * `System.Drawing.Bitmap` を `MemoryStream`（BMPまたはPNG形式）経由で WinRT の `Windows.Graphics.Imaging.BitmapDecoder` に渡し、`SoftwareBitmap`（フォーマット: `Bgra8`, `Premultiplied`）へ変換する。
+* **OCR実行:**
+  * `OcrEngine.TryCreateFromLanguage(new Language("ja-JP"))`（利用不可の場合は `TryCreateFromUserProfileLanguages()`）を使用。
+  * 認識結果 `OcrResult.Text` から不要な空白を正規化した文字列を取得する。
+* **マッチング判定:**
+  * **部分一致（デフォルト）:** ターゲット文字列が含まれているか判定（大文字・小文字の区別オプション付き）。
+  * **正規表現モード:** チェックボックスがONの場合、`Regex.IsMatch` で判定。
+
+### 4.3 トリガー制御（状態遷移・エッジ検出）
+文字が表示されている間ずっと通知が鳴り続けるのを防ぐため、状態管理を行う。
+
+* **エッジ検出モード（デフォルト）:**
+  * `isDetected` フラグを保持する。
+  * 「文字列を検知」かつ `isDetected == false` の場合のみ通知を発火し、`isDetected = true` にする。
+  * 「文字列が非検知」になったタイミングで `isDetected = false` にリセットする。
+* **クールダウンタイマー（補助設定）:**
+  * 通知発火後、指定秒数（例: `0` 〜 `60` 秒）は再通知を抑制する。
+
+### 4.4 音声通知機能 (`NotificationService`)
+以下の3種類からユーザーが選択可能とする。
+1. **Windowsシステム音:** `SystemSounds.Exclamation.Play()` など。
+2. **任意のWAVファイル:** 指定パスの `.wav` ファイルを `SoundPlayer.Play()` で非同期再生。
+3. **音声読み上げ (TTS):** `SpeechSynthesizer.SpeakAsync()` で任意のテキスト（プレースホルダー `{text}` で検知した文字列そのものを埋め込み可能）を読み上げ。
+
+### 4.5 メインUI仕様 (`MainWindow`)
+シンプルで実用的な1画面構成とする。
+
+| UI要素 | コントロール | 説明 |
+| :--- | :--- | :--- |
+| **範囲指定ボタン** | `Button` | `RegionSelectorWindow` を開き、取得した座標 `(X, Y, W, H)` をラベルに表示する。 |
+| **プレビュー枠** | `Image` | 現在監視対象となっている領域の最新キャプチャ画像をリアルタイム表示する（範囲ズレ確認用）。 |
+| **監視文字列入力** | `TextBox` | トリガーとなる文字列を入力する。 |
+| **正規表現オプション** | `CheckBox` | 入力文字列を正規表現として扱うかどうかの切り替え。 |
+| **拡大前処理オプション** | `CheckBox` | 小さい文字の認識率を上げるための2倍拡大処理のON/OFF。 |
+| **監視間隔 (ms)** | `TextBox` | ポーリング間隔（デフォルト: `500` ms、最小 `100` ms）。 |
+| **クールダウン (秒)** | `TextBox` | 連続通知防止の待機秒数（デフォルト: `3` 秒）。 |
+| **通知方法選択** | `ComboBox` | 「システム音」「WAVファイル」「音声読み上げ」の選択、およびファイル参照ボタン・テスト再生ボタン。 |
+| **開始 / 停止ボタン** | `Button` | 監視ループの開始・停止トグル。状態に応じてボタン色とテキストを変更。 |
+| **認識中テキスト表示** | `TextBlock` | 現在のOCR生認識結果をリアルタイム表示するデバッグ領域（調整用）。 |
+| **検知ログ表示** | `ListBox` | `[HH:mm:ss] 検知: "認識されたテキスト"` の形式で直近50件の履歴を表示。 |
+
+### 4.6 設定の永続化 (`ConfigManager`)
+* アプリの終了時（`Window.Closing`）に実行ファイルと同階層の `config.json` へ以下の項目を自動保存し、次回起動時に復元する。
+  * 監視座標 (`X`, `Y`, `Width`, `Height`)
+  * ターゲット文字列、正規表現フラグ、拡大前処理フラグ
+  * 監視間隔 (`IntervalMs`)、クールダウン秒数 (`CooldownSeconds`)
+  * 通知タイプ、WAVファイルパス、TTS読み上げテキスト
+
+---
+
+## 5. ディレクトリ・クラス構成
+
+```text
+ScreenTextNotifier/
+├── ScreenTextNotifier.csproj
+├── app.manifest                        # PerMonitorV2 DPI設定
+├── App.xaml / App.xaml.cs              # エントリーポイント・未処理例外ハンドリング
+├── Models/
+│   └── AppConfig.cs                    # 設定データモデル
+├── Services/
+│   ├── ConfigManager.cs                # JSON読み書き
+│   ├── ScreenCaptureHelper.cs          # 画面キャプチャ・差分比較・SoftwareBitmap変換
+│   ├── OcrService.cs                   # Windows.Media.Ocr ラッパー
+│   ├── NotificationService.cs          # 音声・TTS再生
+│   └── MonitorWorker.cs                # バックグラウンド監視ループ制御
+└── Views/
+    ├── MainWindow.xaml / .cs           # メイン画面
+    └── RegionSelectorWindow.xaml / .cs # 全画面範囲選択オーバーレイ
+```
+
+---
+
+## 6. 実装時の重要技術メモ（エッジケース対策）
+
+1. **`Bitmap` と `SoftwareBitmap` のメモリリーク防止:**
+   * 監視ループは1秒間に数回回るため、`Bitmap`、`Graphics`、`MemoryStream`、`SoftwareBitmap` は必ず `using` ステートメントで確実に破棄（`Dispose`）すること。
+2. **画像差分比較の高速化:**
+   * `Bitmap.GetPixel()` は極めて低速なため使用禁止。`Bitmap.LockBits()` を使用してメモリポインタ経由（`Marshal.Copy` または `Span<byte>`）でバイト配列を抽出し、`SequenceEqual` で高速に比較すること。
+3. **マルチモニター環境でのウィンドウ配置:**
+   * `RegionSelectorWindow` を開く際、WPFの仕様上、`WindowState="Maximized"` にするとプライマリモニターにしか最大化されない。必ず `WindowState="Normal"` のまま、`Left` / `Top` / `Width` / `Height` に `SystemParameters.VirtualScreen*` の値を手動設定すること。
+4. **UIスレッドへの画像受け渡し:**
+   * バックグラウンドスレッドでキャプチャした `Bitmap` をメイン画面の `Image` コントロールへプレビュー表示する際は、`BitmapSource`（`Freeze()` 済み）に変換してから `Dispatcher.Invoke` でUIへ渡すこと。
