@@ -59,6 +59,10 @@ public sealed class ConfigManager
                     firstRule.TryGetProperty("IntervalMs", out JsonElement interval)
                         ? interval.GetInt32()
                         : config.IntervalMs;
+                config.CooldownSeconds =
+                    firstRule.TryGetProperty("CooldownSeconds", out JsonElement cooldown)
+                        ? cooldown.GetInt32()
+                        : config.CooldownSeconds;
             }
         }
         else
@@ -74,13 +78,13 @@ public sealed class ConfigManager
                 config.Height = legacy.Height;
                 config.UpscaleSmallImages = legacy.UpscaleSmallImages;
                 config.IntervalMs = legacy.IntervalMs;
+                config.CooldownSeconds = legacy.CooldownSeconds;
                 config.Rules.Add(new MonitorRuleConfig
                 {
                     Name = "設定 1",
                     TargetText = legacy.TargetText,
                     UseRegex = legacy.UseRegex,
                     CaseSensitive = legacy.CaseSensitive,
-                    CooldownSeconds = legacy.CooldownSeconds,
                     NotificationType = legacy.NotificationType,
                     WaveFilePath = legacy.WaveFilePath,
                     TtsText = legacy.TtsText
@@ -103,6 +107,7 @@ public sealed class ConfigManager
         config.Width = Math.Max(1, config.Width);
         config.Height = Math.Max(1, config.Height);
         config.IntervalMs = Math.Max(100, config.IntervalMs);
+        config.CooldownSeconds = Math.Clamp(config.CooldownSeconds, 0, 60);
         config.Rules ??= [];
         if (config.Rules.Count > MaxRules)
         {
@@ -119,7 +124,6 @@ public sealed class ConfigManager
             rule.Name = string.IsNullOrWhiteSpace(rule.Name)
                 ? $"設定 {config.Rules.IndexOf(rule) + 1}"
                 : rule.Name.Trim();
-            rule.CooldownSeconds = Math.Clamp(rule.CooldownSeconds, 0, 60);
             rule.TargetText ??= string.Empty;
             rule.WaveFilePath ??= string.Empty;
             rule.TtsText ??= "検知しました。{text}";

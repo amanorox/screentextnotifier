@@ -75,7 +75,10 @@ public sealed class MonitorWorker
         List<RuleRuntime> rules = sourceConfig.Rules
             .Take(ConfigManager.MaxRules)
             .Select(Clone)
-            .Select(rule => new RuleRuntime(rule))
+            .Select(rule => new RuleRuntime(
+                rule,
+                TimeSpan.FromSeconds(
+                    Math.Clamp(sourceConfig.CooldownSeconds, 0, 60))))
             .ToList();
         if (rules.Count == 0)
         {
@@ -143,7 +146,7 @@ public sealed class MonitorWorker
         bool notify = matched
             && !rule.IsDetected
             && DateTimeOffset.UtcNow - rule.LastNotification
-                >= TimeSpan.FromSeconds(config.CooldownSeconds);
+                >= rule.Cooldown;
 
         if (notify)
         {
@@ -192,7 +195,6 @@ public sealed class MonitorWorker
         TargetText = config.TargetText,
         UseRegex = config.UseRegex,
         CaseSensitive = config.CaseSensitive,
-        CooldownSeconds = Math.Clamp(config.CooldownSeconds, 0, 60),
         NotificationType = config.NotificationType,
         WaveFilePath = config.WaveFilePath,
         TtsText = config.TtsText
@@ -200,9 +202,10 @@ public sealed class MonitorWorker
 
     private sealed class RuleRuntime
     {
-        public RuleRuntime(MonitorRuleConfig config)
+        public RuleRuntime(MonitorRuleConfig config, TimeSpan cooldown)
         {
             Config = config;
+            Cooldown = cooldown;
             Regex = config.UseRegex
                 ? new Regex(
                     config.TargetText,
@@ -213,6 +216,7 @@ public sealed class MonitorWorker
         }
 
         public MonitorRuleConfig Config { get; }
+        public TimeSpan Cooldown { get; }
         public Regex? Regex { get; }
         public bool IsDetected { get; set; }
         public DateTimeOffset LastNotification { get; set; } = DateTimeOffset.MinValue;

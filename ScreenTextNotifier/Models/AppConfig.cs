@@ -9,6 +9,14 @@ public enum NotificationType
     TextToSpeech
 }
 
+public enum OcrExecutionProvider
+{
+    Auto,
+    DirectML,
+    Rocm,
+    Cpu
+}
+
 public sealed class AppConfig
 {
     public int X { get; set; }
@@ -17,6 +25,12 @@ public sealed class AppConfig
     public int Height { get; set; } = 100;
     public bool UpscaleSmallImages { get; set; } = true;
     public int IntervalMs { get; set; } = 500;
+    public int CooldownSeconds { get; set; } = 3;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public OcrExecutionProvider OcrExecutionProvider { get; set; } =
+        OcrExecutionProvider.Auto;
+
     public List<MonitorRuleConfig> Rules { get; set; } = [];
 }
 
@@ -27,8 +41,6 @@ public sealed class MonitorRuleConfig
     public string TargetText { get; set; } = string.Empty;
     public bool UseRegex { get; set; }
     public bool CaseSensitive { get; set; }
-    public int CooldownSeconds { get; set; } = 3;
-
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public NotificationType NotificationType { get; set; } = NotificationType.SystemSound;
 

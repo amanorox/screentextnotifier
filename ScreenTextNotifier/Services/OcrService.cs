@@ -1,8 +1,10 @@
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using Microsoft.ML.OnnxRuntime;
 using RapidOcrNet;
 using SkiaSharp;
+using ScreenTextNotifier.Models;
 
 namespace ScreenTextNotifier.Services;
 
@@ -20,7 +22,7 @@ public sealed class OcrService : IDisposable
     private readonly Exception? _initializationError;
     private bool _disposed;
 
-    public OcrService()
+    public OcrService(OcrExecutionProvider requestedProvider = OcrExecutionProvider.Auto)
     {
         try
         {
@@ -35,12 +37,29 @@ public sealed class OcrService : IDisposable
             string recognizerPath = ExtractModel(RecognizerName, modelDirectory);
             string dictionaryPath = ExtractModel(DictionaryName, modelDirectory);
 
+            using SessionOptions sessionOptions = RapidOcr.GetDefaultSessionOptions();
+            OcrExecutionProvider provider = requestedProvider;
+            if (provider == OcrExecutionProvider.Auto)
+            {
+                provider = TryAppendProvider(
+                    sessionOptions,
+                    OcrExecutionProvider.DirectML)
+                    ? OcrExecutionProvider.DirectML
+                    : OcrExecutionProvider.Cpu;
+            }
+            else
+            {
+                AppendProvider(sessionOptions, provider);
+            }
+
             _engine = new RapidOcr();
             _engine.InitModels(
                 detectorPath,
                 classifierPath,
                 recognizerPath,
-                dictionaryPath);
+                dictionaryPath,
+                sessionOptions);
+            ActiveExecutionProvider = provider;
         }
         catch (Exception ex)
         {
@@ -53,6 +72,9 @@ public sealed class OcrService : IDisposable
     public bool IsAvailable => _engine is not null && !_disposed;
 
     public string? InitializationError => _initializationError?.Message;
+
+    public OcrExecutionProvider ActiveExecutionProvider { get; private set; } =
+        OcrExecutionProvider.Cpu;
 
     public async Task<string> RecognizeAsync(
         Bitmap bitmap,
@@ -149,5 +171,64 @@ public sealed class OcrService : IDisposable
         return string.Join(
             " ",
             text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static bool TryAppendProvider(
+        SessionOptions options,
+        OcrExecutionProvider provider)
+    {
+        try
+        {
+            AppendProvider(options, provider);
+            return true;
+        }
+        catch (Exception ex) when (ex is
+            DllNotFoundException or
+            EntryPointNotFoundException or
+            InvalidOperationException or
+            OnnxRuntimeException or
+            PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static void AppendProvider(
+        SessionOptions options,
+        OcrExecutionProvider provider)
+    {
+        try
+        {
+            switch (provider)
+            {
+                case OcrExecutionProvider.DirectML:
+                    options.AppendExecutionProvider_DML(0);
+                    break;
+                case OcrExecutionProvider.Rocm:
+                    options.AppendExecutionProvider_ROCm(0);
+                    break;
+                case OcrExecutionProvider.Auto:
+                    throw new ArgumentOutOfRangeException(
+                        nameof(provider),
+                        provider,
+                        "自動選択は事前に解決してください。");
+                case OcrExecutionProvider.Cpu:
+                    options.AppendExecutionProvider_CPU(0);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(provider), provider, null);
+            }
+        }
+        catch (Exception ex) when (provider != OcrExecutionProvider.Cpu)
+        {
+            string providerName =
+                provider == OcrExecutionProvider.Rocm ? "ROCm/HIP" : "DirectML";
+            throw new InvalidOperationException(
+                $"{providerName} execution provider を初期化できません。このWindows配布では" +
+                (provider == OcrExecutionProvider.Rocm
+                    ? "ROCmは同梱されていません。対応するONNX Runtimeランタイムが必要です。"
+                    : "DirectMLランタイムまたは対応GPUドライバーを確認してください。"),
+                ex);
+        }
     }
 }

@@ -15,7 +15,7 @@ public partial class MainWindow : Window
 {
     private const int MaxLogItems = 50;
     private readonly ConfigManager _configManager = new();
-    private readonly OcrService _ocr = new();
+    private readonly OcrService _ocr;
     private readonly NotificationService _notifications = new();
     private readonly MonitorWorker _worker;
     private readonly List<MonitorRuleConfig> _rules = [];
@@ -24,31 +24,38 @@ public partial class MainWindow : Window
     private Rectangle? _selectedRegion;
     private bool _upscaleSmallImages = true;
     private int _intervalMs = 500;
+    private int _cooldownSeconds = 3;
+    private OcrExecutionProvider _ocrExecutionProvider = OcrExecutionProvider.Auto;
     private bool _loadingRule;
     private bool _closing;
     private bool _closed;
 
     public MainWindow()
     {
-        InitializeComponent();
-        _worker = new MonitorWorker(_ocr, _notifications);
-        _worker.Progress += Worker_Progress;
-        _worker.Error += Worker_Error;
-
+        string? configLoadError = null;
+        AppConfig config = new();
         try
         {
-            AppConfig config = _configManager.Load();
+            config = _configManager.Load();
             _rules.AddRange(config.Rules);
             _selectedRegion = config.Width > 0 && config.Height > 0
                 ? new Rectangle(config.X, config.Y, config.Width, config.Height)
                 : null;
             _upscaleSmallImages = config.UpscaleSmallImages;
             _intervalMs = config.IntervalMs;
+            _cooldownSeconds = config.CooldownSeconds;
+            _ocrExecutionProvider = config.OcrExecutionProvider;
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"設定の読み込みに失敗しました: {ex.Message}";
+            configLoadError = ex.Message;
         }
+
+        InitializeComponent();
+        _ocr = new OcrService(_ocrExecutionProvider);
+        _worker = new MonitorWorker(_ocr, _notifications);
+        _worker.Progress += Worker_Progress;
+        _worker.Error += Worker_Error;
 
         if (_rules.Count == 0)
         {
@@ -59,7 +66,15 @@ public partial class MainWindow : Window
         if (!_ocr.IsAvailable)
         {
             StartStopButton.IsEnabled = false;
-            StatusText.Text = $"RapidOCRエンジンを初期化できません: {_ocr.InitializationError}";
+            StatusText.Text = $"OCRエンジンを初期化できません: {_ocr.InitializationError}";
+        }
+        else if (configLoadError is not null)
+        {
+            StatusText.Text = $"設定の読み込みに失敗しました: {configLoadError}";
+        }
+        else
+        {
+            StatusText.Text = $"待機中 (OCR: {_ocr.ActiveExecutionProvider})";
         }
     }
 
@@ -357,6 +372,7 @@ public partial class MainWindow : Window
         CaseSensitiveCheckBox.IsEnabled = !running;
         UpscaleCheckBox.IsEnabled = !running;
         IntervalTextBox.IsEnabled = !running;
+        ExecutionProviderComboBox.IsEnabled = !running;
         CooldownTextBox.IsEnabled = !running;
         NotificationComboBox.IsEnabled = !running;
         NotificationValueTextBox.IsEnabled =
@@ -401,7 +417,7 @@ public partial class MainWindow : Window
         CaseSensitiveCheckBox.IsChecked = rule.CaseSensitive;
         UpscaleCheckBox.IsChecked = _upscaleSmallImages;
         IntervalTextBox.Text = _intervalMs.ToString();
-        CooldownTextBox.Text = rule.CooldownSeconds.ToString();
+        CooldownTextBox.Text = _cooldownSeconds.ToString();
         _editorNotificationType = rule.NotificationType;
         SelectNotificationType(rule.NotificationType);
         NotificationValueTextBox.Text =
@@ -417,6 +433,7 @@ public partial class MainWindow : Window
                 Array.Empty<object>()));
         PreviewImage.Source = null;
         RecognizedTextBlock.Text = "-";
+        SelectExecutionProvider(_ocrExecutionProvider);
     }
 
     private void SaveCurrentEditor(bool validateNumbers)
@@ -443,8 +460,9 @@ public partial class MainWindow : Window
         rule.CaseSensitive = CaseSensitiveCheckBox.IsChecked == true;
         _upscaleSmallImages = UpscaleCheckBox.IsChecked == true;
         _intervalMs = intervalValid ? Math.Max(100, interval) : _intervalMs;
-        rule.CooldownSeconds =
-            cooldownValid ? Math.Clamp(cooldown, 0, 60) : rule.CooldownSeconds;
+        _ocrExecutionProvider = GetSelectedExecutionProvider();
+        _cooldownSeconds =
+            cooldownValid ? Math.Clamp(cooldown, 0, 60) : _cooldownSeconds;
         rule.NotificationType = GetSelectedNotificationType();
         if (rule.NotificationType == NotificationType.WaveFile)
         {
@@ -505,7 +523,6 @@ public partial class MainWindow : Window
     private MonitorRuleConfig CreateRule(string name) => new()
     {
         Name = name,
-        CooldownSeconds = 3,
         NotificationType = NotificationType.SystemSound,
         TtsText = "検知しました。{text}"
     };
@@ -526,6 +543,8 @@ public partial class MainWindow : Window
             Height = selectedRegion?.Height ?? 0,
             UpscaleSmallImages = _upscaleSmallImages,
             IntervalMs = _intervalMs,
+            CooldownSeconds = _cooldownSeconds,
+            OcrExecutionProvider = _ocrExecutionProvider,
             Rules = _rules
         };
     }
@@ -555,12 +574,32 @@ public partial class MainWindow : Window
             : NotificationType.SystemSound;
     }
 
+    private OcrExecutionProvider GetSelectedExecutionProvider()
+    {
+        string? tag =
+            (ExecutionProviderComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        return Enum.TryParse<OcrExecutionProvider>(tag, out OcrExecutionProvider provider)
+            ? provider
+            : OcrExecutionProvider.Auto;
+    }
+
     private void SelectNotificationType(NotificationType type)
     {
         NotificationComboBox.SelectedIndex = type switch
         {
             NotificationType.WaveFile => 1,
             NotificationType.TextToSpeech => 2,
+            _ => 0
+        };
+    }
+
+    private void SelectExecutionProvider(OcrExecutionProvider provider)
+    {
+        ExecutionProviderComboBox.SelectedIndex = provider switch
+        {
+            OcrExecutionProvider.DirectML => 1,
+            OcrExecutionProvider.Rocm => 2,
+            OcrExecutionProvider.Cpu => 3,
             _ => 0
         };
     }

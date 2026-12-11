@@ -49,6 +49,8 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="170" />
                 </Grid.ColumnDefinitions>
                 <Button x:Name="SelectRegionButton"
                         Width="130"
@@ -60,10 +62,23 @@
                            Margin="14,0,0,0"
                            VerticalAlignment="Center"
                            Text="未指定" />
+                <TextBlock Grid.Column="2"
+                           Margin="16,0,8,0"
+                           VerticalAlignment="Center"
+                           Text="OCR実行" />
+                <ComboBox x:Name="ExecutionProviderComboBox"
+                          Grid.Column="3"
+                          Height="28"
+                          ToolTip="変更は次回アプリ起動時に反映されます。">
+                    <ComboBoxItem Content="自動 (DirectML優先)" Tag="Auto" />
+                    <ComboBoxItem Content="DirectML (Radeon等)" Tag="DirectML" />
+                    <ComboBoxItem Content="ROCm / HIP" Tag="Rocm" />
+                    <ComboBoxItem Content="CPU" Tag="Cpu" />
+                </ComboBox>
             </Grid>
         </GroupBox>
 
-        <GroupBox Grid.Row="2" Header="選択中設定の検知条件" Margin="0,8,0,0" Padding="8">
+        <GroupBox Grid.Row="2" Header="検知条件（文字列は設定ごと / その他は全設定共通）" Margin="0,8,0,0" Padding="8">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -107,12 +122,12 @@
                               Margin="0,0,20,0"
                               VerticalAlignment="Center"
                               Content="高さ100px未満を2倍拡大" />
-                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" Text="監視間隔 (ms)" />
+                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" Text="共通: 監視間隔 (ms)" />
                     <TextBox x:Name="IntervalTextBox"
                              Width="75"
                              VerticalContentAlignment="Center"
                              Text="500" />
-                    <TextBlock Margin="16,0,6,0" VerticalAlignment="Center" Text="クールダウン (秒)" />
+                    <TextBlock Margin="16,0,6,0" VerticalAlignment="Center" Text="共通: クールダウン (秒)" />
                     <TextBox x:Name="CooldownTextBox"
                              Width="65"
                              VerticalContentAlignment="Center"
