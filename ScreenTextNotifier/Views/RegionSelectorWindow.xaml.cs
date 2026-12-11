@@ -79,13 +79,11 @@ public partial class RegionSelectorWindow : Window
         }
 
         DialogResult = true;
-        Close();
     }
 
     private void Window_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
         DialogResult = false;
-        Close();
     }
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
@@ -93,7 +91,6 @@ public partial class RegionSelectorWindow : Window
         if (e.Key == Key.Escape)
         {
             DialogResult = false;
-            Close();
         }
     }
 

@@ -131,27 +131,15 @@ public partial class MainWindow : Window
 
     private void SelectRegionButton_Click(object sender, RoutedEventArgs e)
     {
-        Hide();
-        try
+        var selector = new RegionSelectorWindow
         {
-            var selector = new RegionSelectorWindow();
-            if (selector.ShowDialog() == true && selector.SelectedRegion.HasValue)
-            {
-                _selectedRegion = selector.SelectedRegion.Value;
-                UpdateRegionText();
-                StatusText.Text = "監視範囲を選択しました。";
-            }
-        }
-        finally
+            Owner = this
+        };
+        if (selector.ShowDialog() == true && selector.SelectedRegion.HasValue)
         {
-            if (!_closing &&
-                !_closed &&
-                !Dispatcher.HasShutdownStarted &&
-                !Dispatcher.HasShutdownFinished)
-            {
-                Show();
-                Activate();
-            }
+            _selectedRegion = selector.SelectedRegion.Value;
+            UpdateRegionText();
+            StatusText.Text = "監視範囲を選択しました。";
         }
     }
 
@@ -327,13 +315,17 @@ public partial class MainWindow : Window
             _configManager.Save(ReadAppConfig(requireRegion: false));
             _notifications.Dispose();
             _ocr.Dispose();
+            if (_closed)
+            {
+                return;
+            }
+
             Closing -= Window_Closing;
-            Close();
+            Application.Current.Shutdown();
         }
         catch (Exception ex)
         {
             _closing = false;
-            e.Cancel = false;
             MessageBox.Show(
                 $"終了処理に失敗しました。\n\n{ex}",
                 "ScreenTextNotifier",
