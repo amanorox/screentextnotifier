@@ -7,6 +7,8 @@ namespace ScreenTextNotifier.Services;
 
 public sealed class MonitorProgressEventArgs : EventArgs
 {
+    public Guid RuleId { get; init; }
+    public required string RuleName { get; init; }
     public required string RecognizedText { get; init; }
     public required BitmapSource Preview { get; init; }
     public bool WasDetected { get; init; }
@@ -70,19 +72,25 @@ public sealed class MonitorWorker
 
     private async Task RunAsync(AppConfig sourceConfig, CancellationToken cancellationToken)
     {
-        AppConfig config = Clone(sourceConfig);
-        Regex? regex = config.UseRegex
-            ? new Regex(
-                config.TargetText,
-                config.CaseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase)
-            : null;
-        Rectangle region = new(config.X, config.Y, config.Width, config.Height);
+        List<RuleRuntime> rules = sourceConfig.Rules
+            .Take(ConfigManager.MaxRules)
+            .Select(Clone)
+            .Select(rule => new RuleRuntime(rule))
+            .ToList();
+        if (rules.Count == 0)
+        {
+            return;
+        }
+
+        Rectangle region = new(
+            sourceConfig.X,
+            sourceConfig.Y,
+            sourceConfig.Width,
+            sourceConfig.Height);
         byte[]? previousPixels = null;
         string recognizedText = string.Empty;
-        bool isDetected = false;
-        DateTimeOffset lastNotification = DateTimeOffset.MinValue;
-
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(config.IntervalMs));
+        using var timer = new PeriodicTimer(
+            TimeSpan.FromMilliseconds(Math.Max(100, sourceConfig.IntervalMs)));
         do
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -90,42 +98,27 @@ public sealed class MonitorWorker
             {
                 using Bitmap captured = ScreenCaptureHelper.Capture(
                     region,
-                    config.UpscaleSmallImages);
+                    sourceConfig.UpscaleSmallImages);
                 byte[] currentPixels = ScreenCaptureHelper.GetPixelBytes(captured);
                 BitmapSource preview = ScreenCaptureHelper.ToBitmapSource(captured);
-                bool changed = previousPixels is null || !previousPixels.SequenceEqual(currentPixels);
-
+                bool changed =
+                    previousPixels is null ||
+                    !previousPixels.SequenceEqual(currentPixels);
                 if (changed)
                 {
-                    recognizedText = await _ocr.RecognizeAsync(captured, cancellationToken);
+                    recognizedText =
+                        await _ocr.RecognizeAsync(captured, cancellationToken);
                     previousPixels = currentPixels;
                 }
 
-                bool matched = IsMatch(recognizedText, config, regex);
-                bool notify = matched
-                    && !isDetected
-                    && DateTimeOffset.UtcNow - lastNotification
-                        >= TimeSpan.FromSeconds(config.CooldownSeconds);
-
-                if (notify)
+                foreach (RuleRuntime rule in rules)
                 {
-                    await _notifications.PlayAsync(
-                        config.NotificationType,
-                        config.WaveFilePath,
-                        config.TtsText,
-                        recognizedText);
-                    lastNotification = DateTimeOffset.UtcNow;
+                    await ProcessRuleAsync(
+                        rule,
+                        recognizedText,
+                        preview,
+                        cancellationToken);
                 }
-
-                isDetected = matched;
-                Progress?.Invoke(
-                    this,
-                    new MonitorProgressEventArgs
-                    {
-                        RecognizedText = recognizedText,
-                        Preview = preview,
-                        WasDetected = notify
-                    });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -139,7 +132,46 @@ public sealed class MonitorWorker
         while (await timer.WaitForNextTickAsync(cancellationToken));
     }
 
-    private static bool IsMatch(string text, AppConfig config, Regex? regex)
+    private async Task ProcessRuleAsync(
+        RuleRuntime rule,
+        string recognizedText,
+        BitmapSource preview,
+        CancellationToken cancellationToken)
+    {
+        MonitorRuleConfig config = rule.Config;
+        bool matched = IsMatch(recognizedText, config, rule.Regex);
+        bool notify = matched
+            && !rule.IsDetected
+            && DateTimeOffset.UtcNow - rule.LastNotification
+                >= TimeSpan.FromSeconds(config.CooldownSeconds);
+
+        if (notify)
+        {
+            await _notifications.PlayAsync(
+                config.NotificationType,
+                config.WaveFilePath,
+                config.TtsText,
+                recognizedText);
+            rule.LastNotification = DateTimeOffset.UtcNow;
+        }
+
+        rule.IsDetected = matched;
+        Progress?.Invoke(
+            this,
+            new MonitorProgressEventArgs
+            {
+                RuleId = config.Id,
+                RuleName = config.Name,
+                RecognizedText = recognizedText,
+                Preview = preview,
+                WasDetected = notify
+            });
+    }
+
+    private static bool IsMatch(
+        string text,
+        MonitorRuleConfig config,
+        Regex? regex)
     {
         if (config.UseRegex)
         {
@@ -153,20 +185,36 @@ public sealed class MonitorWorker
                 : StringComparison.OrdinalIgnoreCase);
     }
 
-    private static AppConfig Clone(AppConfig config) => new()
+    private static MonitorRuleConfig Clone(MonitorRuleConfig config) => new()
     {
-        X = config.X,
-        Y = config.Y,
-        Width = config.Width,
-        Height = config.Height,
+        Id = config.Id,
+        Name = config.Name,
         TargetText = config.TargetText,
         UseRegex = config.UseRegex,
         CaseSensitive = config.CaseSensitive,
-        UpscaleSmallImages = config.UpscaleSmallImages,
-        IntervalMs = Math.Max(100, config.IntervalMs),
         CooldownSeconds = Math.Clamp(config.CooldownSeconds, 0, 60),
         NotificationType = config.NotificationType,
         WaveFilePath = config.WaveFilePath,
         TtsText = config.TtsText
     };
+
+    private sealed class RuleRuntime
+    {
+        public RuleRuntime(MonitorRuleConfig config)
+        {
+            Config = config;
+            Regex = config.UseRegex
+                ? new Regex(
+                    config.TargetText,
+                    config.CaseSensitive
+                        ? RegexOptions.None
+                        : RegexOptions.IgnoreCase)
+                : null;
+        }
+
+        public MonitorRuleConfig Config { get; }
+        public Regex? Regex { get; }
+        public bool IsDetected { get; set; }
+        public DateTimeOffset LastNotification { get; set; } = DateTimeOffset.MinValue;
+    }
 }

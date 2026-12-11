@@ -3,13 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ScreenTextNotifier"
         Width="920"
-        Height="650"
+        Height="740"
         MinWidth="760"
         MinHeight="560"
         WindowStartupLocation="CenterScreen"
-        Closing="Window_Closing">
+        Closing="Window_Closing"
+        Closed="Window_Closed">
     <Grid Margin="14">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -17,7 +19,32 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <GroupBox Grid.Row="0" Header="監視範囲" Padding="8">
+        <GroupBox Grid.Row="0" Header="登録済み設定 (最大10件)" Padding="8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="90" />
+                    <ColumnDefinition Width="90" />
+                </Grid.ColumnDefinitions>
+                <ListBox x:Name="RuleListBox"
+                         Height="72"
+                         SelectionChanged="RuleListBox_SelectionChanged" />
+                <Button x:Name="AddRuleButton"
+                        Grid.Column="1"
+                        Height="30"
+                        Margin="8,0,0,34"
+                        Click="AddRuleButton_Click"
+                        Content="追加" />
+                <Button x:Name="RemoveRuleButton"
+                        Grid.Column="2"
+                        Height="30"
+                        Margin="8,0,0,34"
+                        Click="RemoveRuleButton_Click"
+                        Content="削除" />
+            </Grid>
+        </GroupBox>
+
+        <GroupBox Grid.Row="1" Header="OCR監視範囲（全設定共通・1か所）" Margin="0,8,0,0" Padding="8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -36,9 +63,10 @@
             </Grid>
         </GroupBox>
 
-        <GroupBox Grid.Row="1" Header="検知設定" Margin="0,8,0,0" Padding="8">
+        <GroupBox Grid.Row="2" Header="選択中設定の検知条件" Margin="0,8,0,0" Padding="8">
             <Grid>
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
@@ -49,23 +77,32 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock VerticalAlignment="Center" Text="監視文字列" />
+                <TextBlock VerticalAlignment="Center" Text="設定名" />
+                <TextBox x:Name="RuleNameTextBox"
+                         Grid.Column="1"
+                         Height="28"
+                         VerticalContentAlignment="Center" />
+
+                <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="監視文字列" />
                 <TextBox x:Name="TargetTextBox"
+                         Grid.Row="1"
                          Grid.Column="1"
                          Height="28"
                          VerticalContentAlignment="Center" />
                 <CheckBox x:Name="RegexCheckBox"
+                          Grid.Row="1"
                           Grid.Column="2"
                           Margin="14,0,0,0"
                           VerticalAlignment="Center"
                           Content="正規表現" />
                 <CheckBox x:Name="CaseSensitiveCheckBox"
+                          Grid.Row="1"
                           Grid.Column="3"
                           Margin="14,0,0,0"
                           VerticalAlignment="Center"
                           Content="大文字小文字を区別" />
 
-                <WrapPanel Grid.Row="1" Grid.ColumnSpan="4" Margin="0,10,0,0">
+                <WrapPanel Grid.Row="2" Grid.ColumnSpan="4" Margin="0,10,0,0">
                     <CheckBox x:Name="UpscaleCheckBox"
                               Margin="0,0,20,0"
                               VerticalAlignment="Center"
@@ -84,7 +121,7 @@
             </Grid>
         </GroupBox>
 
-        <GroupBox Grid.Row="2" Header="通知" Margin="0,8,0,0" Padding="8">
+        <GroupBox Grid.Row="3" Header="選択中設定の通知方法" Margin="0,8,0,0" Padding="8">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -135,7 +172,7 @@
             </Grid>
         </GroupBox>
 
-        <Grid Grid.Row="3" Margin="0,8,0,0">
+        <Grid Grid.Row="4" Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="8" />
@@ -167,7 +204,7 @@
             </GroupBox>
         </Grid>
 
-        <Grid Grid.Row="4" Margin="0,10,0,0">
+        <Grid Grid.Row="5" Margin="0,10,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
