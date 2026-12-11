@@ -12,9 +12,40 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="RapidOcrNet" Version="4.2.0" />
     <PackageReference Include="System.Speech" Version="10.0.16" />
   </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(NuGetPackageRoot)rapidocrnet\4.2.0\models\v5\ch_PP-OCRv5_mobile_det.onnx">
+      <LogicalName>ScreenTextNotifier.OcrModels.ch_PP-OCRv5_mobile_det.onnx</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="$(NuGetPackageRoot)rapidocrnet\4.2.0\models\v5\ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx">
+      <LogicalName>ScreenTextNotifier.OcrModels.ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Models\ocr\ch_PP-OCRv5_rec_mobile.onnx">
+      <LogicalName>ScreenTextNotifier.OcrModels.ch_PP-OCRv5_rec_mobile.onnx</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Models\ocr\ppocrv5_dict.txt">
+      <LogicalName>ScreenTextNotifier.OcrModels.ppocrv5_dict.txt</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <Target Name="DisableRapidOcrLooseModelCopy" BeforeTargets="CopyModelsBuild;CopyModelsPublish">
+    <ItemGroup>
+      <Models Remove="@(Models)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RemoveOnnxRuntimeStaticLibraries" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                            Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'onnxruntime.lib'
+                                    Or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'onnxruntime_providers_shared.lib'" />
+    </ItemGroup>
+  </Target>
 </Project>

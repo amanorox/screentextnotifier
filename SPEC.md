@@ -4,17 +4,17 @@
 Windowsデスクトップ上の任意の矩形領域（ROI: Region of Interest）をユーザーにGUIで指定させ、その領域内に特定の文字列が出現した瞬間に音声通知を行う常駐型デスクトップアプリケーション。
 
 ## 2. 技術スタック・開発環境
-AIによる実装を前提とし、外部NuGetパッケージへの依存を最小限（またはゼロ）に抑え、Windows標準APIで完結させる構成とする。
+AIによる実装を前提とし、外部NuGetパッケージへの依存を、OCR・音声再生などWindows標準APIで代替できない機能に限定する。
 
 * **言語 / フレームワーク:** C# 12 / .NET 8.0 (`net8.0-windows10.0.19041.0` 以上)
 * **UIフレームワーク:** WPF (Windows Presentation Foundation)
-* **OCRエンジン:** Windows標準API (`Windows.Media.Ocr.OcrEngine`)
+* **OCRエンジン:** RapidOCR (`RapidOcrNet` / PP-OCRv5 ONNXモデル)
 * **画面キャプチャ:** `System.Drawing.Common` (`Graphics.CopyFromScreen`)
 * **音声再生:** `System.Media.SoundPlayer` (WAV再生) および `System.Speech.Synthesis.SpeechSynthesizer` (テキスト読み上げ)
 * **設定保存:** `System.Text.Json` (ローカルJSONファイル)
 
 > **【AI実装者への重要指示】**
-> `.csproj` の `<TargetFramework>` は必ず `net8.0-windows10.0.19041.0`（またはそれ以降のWindows 10/11 SDKバージョン）を指定し、WinRT API (`Windows.Media.Ocr`, `Windows.Graphics.Imaging`) を直接呼び出せるようにすること。また、`System.Drawing.Common` および `System.Speech` が必要な場合は `.csproj` にパッケージ参照を明記すること。
+> `.csproj` の `<TargetFramework>` は `net8.0-windows10.0.19041.0`（またはそれ以降のWindows 10/11 SDKバージョン）を指定すること。RapidOCRのONNXモデルは単一ファイル発行に含め、初回起動時にアプリ固有のローカルディレクトリへ展開すること。
 
 ---
 
@@ -51,10 +51,10 @@ AIによる実装を前提とし、外部NuGetパッケージへの依存を最�
   * 指定された物理座標 `System.Drawing.Rectangle` を `Bitmap` にキャプチャする。
 * **画像前処理（精度向上）:**
   * 小さな文字の認識率を高めるため、キャプチャした画像が小さい場合（例: 高さ100px未満）はバイキュービック補間（`InterpolationMode.HighQualityBicubic`）で **2倍に拡大** するオプションを設ける。
-  * `System.Drawing.Bitmap` を `MemoryStream`（BMPまたはPNG形式）経由で WinRT の `Windows.Graphics.Imaging.BitmapDecoder` に渡し、`SoftwareBitmap`（フォーマット: `Bgra8`, `Premultiplied`）へ変換する。
+  * `System.Drawing.Bitmap` をPNG形式のバイト配列に変換し、RapidOCRが処理する `SkiaSharp.SKBitmap` へ変換する。
 * **OCR実行:**
-  * `OcrEngine.TryCreateFromLanguage(new Language("ja-JP"))`（利用不可の場合は `TryCreateFromUserProfileLanguages()`）を使用。
-  * 認識結果 `OcrResult.Text` から不要な空白を正規化した文字列を取得する。
+  * `RapidOcr` にPP-OCRv5の検出・方向分類・日本語対応認識モデルを読み込んで使用する。
+  * 認識結果 `OcrResult.StrRes` から不要な空白を正規化した文字列を取得する。
 * **マッチング判定:**
   * **部分一致（デフォルト）:** ターゲット文字列が含まれているか判定（大文字・小文字の区別オプション付き）。
   * **正規表現モード:** チェックボックスがONの場合、`Regex.IsMatch` で判定。
@@ -112,8 +112,8 @@ ScreenTextNotifier/
 │   └── AppConfig.cs                    # 設定データモデル
 ├── Services/
 │   ├── ConfigManager.cs                # JSON読み書き
-│   ├── ScreenCaptureHelper.cs          # 画面キャプチャ・差分比較・SoftwareBitmap変換
-│   ├── OcrService.cs                   # Windows.Media.Ocr ラッパー
+│   ├── ScreenCaptureHelper.cs          # 画面キャプチャ・差分比較・画像変換
+│   ├── OcrService.cs                   # RapidOCRラッパー・モデル展開
 │   ├── NotificationService.cs          # 音声・TTS再生
 │   └── MonitorWorker.cs                # バックグラウンド監視ループ制御
 └── Views/
@@ -125,8 +125,8 @@ ScreenTextNotifier/
 
 ## 6. 実装時の重要技術メモ（エッジケース対策）
 
-1. **`Bitmap` と `SoftwareBitmap` のメモリリーク防止:**
-   * 監視ループは1秒間に数回回るため、`Bitmap`、`Graphics`、`MemoryStream`、`SoftwareBitmap` は必ず `using` ステートメントで確実に破棄（`Dispose`）すること。
+1. **画像・OCRリソースのメモリリーク防止:**
+   * 監視ループは1秒間に数回回るため、`Bitmap`、`Graphics`、`MemoryStream`、`SKBitmap` は必ず `using` ステートメントで確実に破棄（`Dispose`）すること。RapidOCRエンジンもアプリ終了時に破棄する。
 2. **画像差分比較の高速化:**
    * `Bitmap.GetPixel()` は極めて低速なため使用禁止。`Bitmap.LockBits()` を使用してメモリポインタ経由（`Marshal.Copy` または `Span<byte>`）でバイト配列を抽出し、`SequenceEqual` で高速に比較すること。
 3. **マルチモニター環境でのウィンドウ配置:**

@@ -44,7 +44,7 @@ public partial class MainWindow : Window
         if (!_ocr.IsAvailable)
         {
             StartStopButton.IsEnabled = false;
-            StatusText.Text = "Windows OCRエンジンを初期化できません。";
+            StatusText.Text = $"RapidOCRエンジンを初期化できません: {_ocr.InitializationError}";
         }
     }
 
@@ -203,6 +203,7 @@ public partial class MainWindow : Window
             await StopMonitoringAsync();
             _configManager.Save(ReadConfigFromUiForSave());
             _notifications.Dispose();
+            _ocr.Dispose();
             Close();
         }
         catch (Exception ex)

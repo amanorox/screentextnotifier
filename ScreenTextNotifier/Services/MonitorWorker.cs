@@ -97,7 +97,7 @@ public sealed class MonitorWorker
 
                 if (changed)
                 {
-                    recognizedText = await _ocr.RecognizeAsync(captured);
+                    recognizedText = await _ocr.RecognizeAsync(captured, cancellationToken);
                     previousPixels = currentPixels;
                 }
 
