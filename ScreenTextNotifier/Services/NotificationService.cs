@@ -1,6 +1,7 @@
 using System.IO;
 using System.Media;
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 using ScreenTextNotifier.Models;
 
 namespace ScreenTextNotifier.Services;
@@ -12,37 +13,64 @@ public sealed class NotificationService : IDisposable
     private const int SvsFlagsAsync = 1;
     private const int SvsfPurgeBeforeSpeak = 2;
 
-    private readonly object _speechLock = new();
-    private readonly dynamic? _spVoice;
-    private readonly string? _defaultVoiceId;
+    private readonly Thread _speechThread;
+    private readonly Dispatcher _speechDispatcher;
+    private dynamic? _spVoice;
+    private string? _defaultVoiceId;
     private SoundPlayer? _wavePlayer;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public NotificationService()
     {
-        try
+        Dispatcher? dispatcher = null;
+        using var ready = new ManualResetEventSlim(false);
+        _speechThread = new Thread(() =>
         {
-            Type? spVoiceType = Type.GetTypeFromProgID("SAPI.SpVoice");
-            if (spVoiceType is not null)
+            dispatcher = Dispatcher.CurrentDispatcher;
+            try
             {
-                _spVoice = Activator.CreateInstance(spVoiceType);
-                _defaultVoiceId = _spVoice?.Voice?.Id as string;
+                Type? spVoiceType = Type.GetTypeFromProgID("SAPI.SpVoice");
+                if (spVoiceType is not null)
+                {
+                    _spVoice = Activator.CreateInstance(spVoiceType);
+                    _defaultVoiceId = _spVoice?.Voice?.Id as string;
+                }
             }
-        }
-        catch
+            catch
+            {
+                _spVoice = null;
+                _defaultVoiceId = null;
+            }
+            finally
+            {
+                ready.Set();
+            }
+
+            Dispatcher.Run();
+        })
         {
-            _spVoice = null;
-            _defaultVoiceId = null;
-        }
+            IsBackground = true,
+            Name = "SapiVoiceThread"
+        };
+        _speechThread.SetApartmentState(ApartmentState.STA);
+        _speechThread.Start();
+        ready.Wait();
+        _speechDispatcher = dispatcher
+            ?? throw new InvalidOperationException("音声合成スレッドのDispatcherを初期化できませんでした。");
     }
 
     public IReadOnlyList<VoiceOption> GetAvailableVoices()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        lock (_speechLock)
+        if (_speechDispatcher.HasShutdownStarted || _speechDispatcher.HasShutdownFinished)
         {
-            if (_spVoice is null)
+            return [];
+        }
+
+        return _speechDispatcher.Invoke(() =>
+        {
+            if (_disposed || _spVoice is null)
             {
                 return [];
             }
@@ -74,13 +102,13 @@ public sealed class NotificationService : IDisposable
                     result.Add(new VoiceOption(voiceKey, displayName));
                 }
 
-                return result;
+                return (IReadOnlyList<VoiceOption>)result;
             }
             catch
             {
                 return [];
             }
-        }
+        });
     }
 
     public Task PlayAsync(
@@ -121,7 +149,12 @@ public sealed class NotificationService : IDisposable
                     : ttsText.Replace("{text}", detectedText, StringComparison.Ordinal);
                 if (!string.IsNullOrWhiteSpace(phrase))
                 {
-                    lock (_speechLock)
+                    if (_speechDispatcher.HasShutdownStarted || _speechDispatcher.HasShutdownFinished)
+                    {
+                        throw new ObjectDisposedException(nameof(NotificationService));
+                    }
+
+                    return _speechDispatcher.InvokeAsync(() =>
                     {
                         ObjectDisposedException.ThrowIf(_disposed, this);
                         if (_spVoice is null)
@@ -131,7 +164,7 @@ public sealed class NotificationService : IDisposable
 
                         ApplyVoiceLocked(ttsVoice);
                         _spVoice.Speak(phrase, SvsFlagsAsync);
-                    }
+                    }).Task;
                 }
 
                 return Task.CompletedTask;
@@ -224,35 +257,54 @@ public sealed class NotificationService : IDisposable
 
     public void Dispose()
     {
-        lock (_speechLock)
+        if (_disposed)
         {
-            if (_disposed)
-            {
-                return;
-            }
-
-            if (_spVoice is not null)
-            {
-                try
-                {
-                    _spVoice.Speak(string.Empty, SvsFlagsAsync | SvsfPurgeBeforeSpeak);
-                }
-                catch
-                {
-                }
-
-                try
-                {
-                    Marshal.FinalReleaseComObject(_spVoice);
-                }
-                catch
-                {
-                }
-            }
-
-            _wavePlayer?.Dispose();
-            _wavePlayer = null;
-            _disposed = true;
+            return;
         }
+
+        _disposed = true;
+
+        if (!_speechDispatcher.HasShutdownStarted && !_speechDispatcher.HasShutdownFinished)
+        {
+            try
+            {
+                _speechDispatcher.Invoke(() =>
+                {
+                    if (_spVoice is not null)
+                    {
+                        try
+                        {
+                            _spVoice.Speak(string.Empty, SvsFlagsAsync | SvsfPurgeBeforeSpeak);
+                        }
+                        catch
+                        {
+                        }
+
+                        try
+                        {
+                            Marshal.FinalReleaseComObject(_spVoice);
+                        }
+                        catch
+                        {
+                        }
+
+                        _spVoice = null;
+                    }
+                });
+            }
+            catch
+            {
+            }
+
+            _speechDispatcher.InvokeShutdown();
+        }
+
+        if (_speechThread.IsAlive && Thread.CurrentThread != _speechThread)
+        {
+            _speechThread.Join(TimeSpan.FromSeconds(2));
+        }
+
+        _wavePlayer?.Dispose();
+        _wavePlayer = null;
     }
 }
