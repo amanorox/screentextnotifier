@@ -161,16 +161,15 @@ public sealed class OcrService : IDisposable
         return path;
     }
 
-    private static string Normalize(string text)
+    public static string Normalize(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return string.Empty;
         }
 
-        return string.Join(
-            " ",
-            text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return string.Concat(
+            text.Where(character => !char.IsWhiteSpace(character)));
     }
 
     private static bool TryAppendProvider(

@@ -181,8 +181,11 @@ public sealed class MonitorWorker
             return regex?.IsMatch(text) == true;
         }
 
-        return text.Contains(
-            config.TargetText,
+        string normalizedText = OcrService.Normalize(text);
+        string normalizedTarget = OcrService.Normalize(config.TargetText);
+
+        return normalizedText.Contains(
+            normalizedTarget,
             config.CaseSensitive
                 ? StringComparison.Ordinal
                 : StringComparison.OrdinalIgnoreCase);
