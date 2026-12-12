@@ -44,8 +44,12 @@
             </Grid>
         </GroupBox>
 
-        <GroupBox Grid.Row="1" Header="OCR監視範囲（全設定共通・1か所）" Margin="0,8,0,0" Padding="8">
+        <GroupBox Grid.Row="1" Header="共通設定（OCR監視範囲・監視間隔・クールダウン）" Margin="0,8,0,0" Padding="8">
             <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="34" />
+                    <RowDefinition Height="34" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -75,13 +79,28 @@
                     <ComboBoxItem Content="ROCm / HIP" Tag="Rocm" />
                     <ComboBoxItem Content="CPU" Tag="Cpu" />
                 </ComboBox>
+                <WrapPanel Grid.Row="1" Grid.ColumnSpan="4" Margin="0,8,0,0">
+                    <CheckBox x:Name="UpscaleCheckBox"
+                        Margin="0,0,20,0"
+                        VerticalAlignment="Center"
+                        Content="高さ100px未満を2倍拡大" />
+                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" Text="監視間隔 (ms)" />
+                    <TextBox x:Name="IntervalTextBox"
+                       Width="75"
+                       VerticalContentAlignment="Center"
+                       Text="500" />
+                    <TextBlock Margin="16,0,6,0" VerticalAlignment="Center" Text="クールダウン (秒)" />
+                    <TextBox x:Name="CooldownTextBox"
+                       Width="65"
+                       VerticalContentAlignment="Center"
+                       Text="3" />
+                </WrapPanel>
             </Grid>
         </GroupBox>
 
-        <GroupBox Grid.Row="2" Header="検知条件（文字列は設定ごと / その他は全設定共通）" Margin="0,8,0,0" Padding="8">
+        <GroupBox Grid.Row="2" Header="検知条件（設定ごと）" Margin="0,8,0,0" Padding="8">
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
@@ -116,23 +135,6 @@
                           Margin="14,0,0,0"
                           VerticalAlignment="Center"
                           Content="大文字小文字を区別" />
-
-                <WrapPanel Grid.Row="2" Grid.ColumnSpan="4" Margin="0,10,0,0">
-                    <CheckBox x:Name="UpscaleCheckBox"
-                              Margin="0,0,20,0"
-                              VerticalAlignment="Center"
-                              Content="高さ100px未満を2倍拡大" />
-                    <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" Text="共通: 監視間隔 (ms)" />
-                    <TextBox x:Name="IntervalTextBox"
-                             Width="75"
-                             VerticalContentAlignment="Center"
-                             Text="500" />
-                    <TextBlock Margin="16,0,6,0" VerticalAlignment="Center" Text="共通: クールダウン (秒)" />
-                    <TextBox x:Name="CooldownTextBox"
-                             Width="65"
-                             VerticalContentAlignment="Center"
-                             Text="3" />
-                </WrapPanel>
             </Grid>
         </GroupBox>
 
