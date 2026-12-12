@@ -44,11 +44,11 @@
             </Grid>
         </GroupBox>
 
-        <GroupBox Grid.Row="1" Header="共通設定（OCR監視範囲・監視間隔・クールダウン）" Margin="0,8,0,0" Padding="8">
+        <GroupBox Grid.Row="1" Header="共通設定（OCR監視範囲・監視間隔・クールダウン・声色）" Margin="0,8,0,0" Padding="8">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="34" />
-                    <RowDefinition Height="34" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -92,8 +92,15 @@
                     <TextBlock Margin="16,0,6,0" VerticalAlignment="Center" Text="クールダウン (秒)" />
                     <TextBox x:Name="CooldownTextBox"
                        Width="65"
+                       Height="26"
                        VerticalContentAlignment="Center"
                        Text="3" />
+                    <TextBlock Margin="16,0,6,0" VerticalAlignment="Center" Text="声色" />
+                    <ComboBox x:Name="TtsVoiceComboBox"
+                              Width="220"
+                              Height="26"
+                              DisplayMemberPath="DisplayName"
+                              SelectedValuePath="Name" />
                 </WrapPanel>
             </Grid>
         </GroupBox>

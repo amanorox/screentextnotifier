@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private int _intervalMs = 500;
     private int _cooldownSeconds = 3;
     private OcrExecutionProvider _ocrExecutionProvider = OcrExecutionProvider.Auto;
+    private string _ttsVoice = string.Empty;
     private bool _loadingRule;
     private bool _closing;
     private bool _closed;
@@ -45,6 +46,7 @@ public partial class MainWindow : Window
             _intervalMs = config.IntervalMs;
             _cooldownSeconds = config.CooldownSeconds;
             _ocrExecutionProvider = config.OcrExecutionProvider;
+            _ttsVoice = config.TtsVoice;
         }
         catch (Exception ex)
         {
@@ -52,6 +54,7 @@ public partial class MainWindow : Window
         }
 
         InitializeComponent();
+        InitializeVoiceOptions();
         _ocr = new OcrService(_ocrExecutionProvider);
         _worker = new MonitorWorker(_ocr, _notifications);
         _worker.Progress += Worker_Progress;
@@ -241,7 +244,10 @@ public partial class MainWindow : Window
                 GetSelectedNotificationType() == NotificationType.TextToSpeech
                     ? NotificationValueTextBox.Text
                     : string.Empty,
-                "テスト");
+                "テスト",
+                GetSelectedNotificationType() == NotificationType.TextToSpeech
+                    ? GetSelectedTtsVoice()
+                    : string.Empty);
         }
         catch (Exception ex)
         {
@@ -371,6 +377,7 @@ public partial class MainWindow : Window
             !running && GetSelectedNotificationType() != NotificationType.SystemSound;
         BrowseButton.IsEnabled =
             !running && GetSelectedNotificationType() == NotificationType.WaveFile;
+        TtsVoiceComboBox.IsEnabled = !running;
         StatusText.Text = status ?? (running ? "監視中..." : "待機中");
     }
 
@@ -426,6 +433,7 @@ public partial class MainWindow : Window
         PreviewImage.Source = null;
         RecognizedTextBlock.Text = "-";
         SelectExecutionProvider(_ocrExecutionProvider);
+        SelectTtsVoice(_ttsVoice);
     }
 
     private void SaveCurrentEditor(bool validateNumbers)
@@ -453,6 +461,7 @@ public partial class MainWindow : Window
         _upscaleSmallImages = UpscaleCheckBox.IsChecked == true;
         _intervalMs = intervalValid ? Math.Max(100, interval) : _intervalMs;
         _ocrExecutionProvider = GetSelectedExecutionProvider();
+        _ttsVoice = GetSelectedTtsVoice();
         _cooldownSeconds =
             cooldownValid ? Math.Clamp(cooldown, 0, 60) : _cooldownSeconds;
         rule.NotificationType = GetSelectedNotificationType();
@@ -537,6 +546,7 @@ public partial class MainWindow : Window
             IntervalMs = _intervalMs,
             CooldownSeconds = _cooldownSeconds,
             OcrExecutionProvider = _ocrExecutionProvider,
+            TtsVoice = _ttsVoice,
             Rules = _rules
         };
     }
@@ -594,6 +604,35 @@ public partial class MainWindow : Window
             OcrExecutionProvider.Cpu => 3,
             _ => 0
         };
+    }
+
+    private void InitializeVoiceOptions()
+    {
+        List<VoiceOption> options =
+        [
+            new VoiceOption(string.Empty, "既定 (システム標準)")
+        ];
+        options.AddRange(_notifications.GetAvailableVoices());
+        TtsVoiceComboBox.ItemsSource = options;
+        TtsVoiceComboBox.SelectedIndex = 0;
+    }
+
+    private string GetSelectedTtsVoice() =>
+        TtsVoiceComboBox.SelectedValue as string ?? string.Empty;
+
+    private void SelectTtsVoice(string voiceName)
+    {
+        if (string.IsNullOrWhiteSpace(voiceName))
+        {
+            TtsVoiceComboBox.SelectedIndex = 0;
+            return;
+        }
+
+        TtsVoiceComboBox.SelectedValue = voiceName;
+        if (TtsVoiceComboBox.SelectedIndex < 0)
+        {
+            TtsVoiceComboBox.SelectedIndex = 0;
+        }
     }
 
     private void UpdateRegionText()

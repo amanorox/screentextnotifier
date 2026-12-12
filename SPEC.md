@@ -11,7 +11,7 @@ AIによる実装を前提とし、外部NuGetパッケージへの依存を、O
 * **OCRエンジン:** RapidOCR (`RapidOcrNet` / PP-OCRv5 ONNXモデル)
 * **OCR GPU実行:** DirectMLを優先したONNX Runtime execution provider選択（ROCm/HIPは対応ランタイム導入環境向け明示指定、CPUフォールバック）
 * **画面キャプチャ:** `System.Drawing.Common` (`Graphics.CopyFromScreen`)
-* **音声再生:** `System.Media.SoundPlayer` (WAV再生) および `System.Speech.Synthesis.SpeechSynthesizer` (テキスト読み上げ)
+* **音声再生:** `System.Media.SoundPlayer` (WAV再生) および SAPI5 COM (`SAPI.SpVoice`) (テキスト読み上げ)
 * **設定保存:** `System.Text.Json` (ローカルJSONファイル)
 
 > **【AI実装者への重要指示】**
@@ -76,7 +76,7 @@ AIによる実装を前提とし、外部NuGetパッケージへの依存を、O
 以下の3種類からユーザーが選択可能とする。
 1. **Windowsシステム音:** `SystemSounds.Exclamation.Play()` など。
 2. **任意のWAVファイル:** 指定パスの `.wav` ファイルを `SoundPlayer.Play()` で非同期再生。
-3. **音声読み上げ (TTS):** `SpeechSynthesizer.SpeakAsync()` で任意のテキスト（プレースホルダー `{text}` で検知した文字列そのものを埋め込み可能）を読み上げ。
+3. **音声読み上げ (TTS):** `SAPI.SpVoice` の非同期読み上げで任意のテキスト（プレースホルダー `{text}` で検知した文字列そのものを埋め込み可能）を読み上げ。WindowsにインストールされたSAPI5音声（声色）を選択可能。
 
 ### 4.5 検知・通知設定の登録
 
@@ -84,7 +84,7 @@ AIによる実装を前提とし、外部NuGetパッケージへの依存を、O
 * 監視文字列と通知方法は1件の設定としてペアで登録する。
 * 1件の設定には、監視文字列、正規表現・大文字小文字区別、通知方法を含める。
 * 設定は同時に最大10件まで登録でき、追加・削除・選択編集ができる。
-* 監視間隔、クールダウン、100px未満画像の2倍拡大は全設定共通とする。
+* 監視間隔、クールダウン、100px未満画像の2倍拡大、音声読み上げの声色は全設定共通とする。
 * 共通範囲を1回OCRし、その認識結果を登録済みの全設定に判定する。各設定は独立したエッジ検出状態を持つ。
 
 ### 4.6 メインUI仕様 (`MainWindow`)
@@ -101,13 +101,14 @@ AIによる実装を前提とし、外部NuGetパッケージへの依存を、O
 | **OCR実行** | `ComboBox` | 次回起動時に使用するONNX Runtime execution provider（自動、DirectML、ROCm/HIP、CPU）。 |
 | **クールダウン (秒)** | `TextBox` | 連続通知防止の待機秒数（デフォルト: `3` 秒）。 |
 | **通知方法選択** | `ComboBox` | 「システム音」「WAVファイル」「音声読み上げ」の選択、およびファイル参照ボタン・テスト再生ボタン。 |
+| **声色** | `ComboBox` | 音声読み上げ時に使用するWindowsインストール済み音声（全設定共通）。 |
 | **開始 / 停止ボタン** | `Button` | 監視ループの開始・停止トグル。状態に応じてボタン色とテキストを変更。 |
 | **認識中テキスト表示** | `TextBlock` | 現在のOCR生認識結果をリアルタイム表示するデバッグ領域（調整用）。 |
 | **検知ログ表示** | `ListBox` | `[HH:mm:ss] 検知: "認識されたテキスト"` の形式で直近50件の履歴を表示。 |
 
 ### 4.7 設定の永続化 (`ConfigManager`)
 * アプリの終了時（`Window.Closing`）に実行ファイルと同階層の `config.json` へ登録済み設定（最大10件）を自動保存し、次回起動時に復元する。
-* 保存対象は共通の監視座標、監視間隔、クールダウン、拡大設定、OCR execution provider、および各設定の検知条件、通知方法、通知固有の値である。
+* 保存対象は共通の監視座標、監視間隔、クールダウン、拡大設定、OCR execution provider、声色、および各設定の検知条件、通知方法、通知固有の値である。
 * 旧形式の単一設定 `config.json` は読み込み時に1件目の設定として移行する。
 
 ---

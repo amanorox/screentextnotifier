@@ -108,6 +108,7 @@ public sealed class ConfigManager
         config.Height = Math.Max(1, config.Height);
         config.IntervalMs = Math.Max(100, config.IntervalMs);
         config.CooldownSeconds = Math.Clamp(config.CooldownSeconds, 0, 60);
+        config.TtsVoice ??= string.Empty;
         config.Rules ??= [];
         if (config.Rules.Count > MaxRules)
         {

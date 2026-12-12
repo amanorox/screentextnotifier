@@ -30,6 +30,7 @@ public sealed class AppConfig
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public OcrExecutionProvider OcrExecutionProvider { get; set; } =
         OcrExecutionProvider.Auto;
+    public string TtsVoice { get; set; } = string.Empty;
 
     public List<MonitorRuleConfig> Rules { get; set; } = [];
 }

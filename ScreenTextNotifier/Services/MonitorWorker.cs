@@ -120,6 +120,7 @@ public sealed class MonitorWorker
                         rule,
                         recognizedText,
                         preview,
+                        sourceConfig.TtsVoice,
                         cancellationToken);
                 }
             }
@@ -139,6 +140,7 @@ public sealed class MonitorWorker
         RuleRuntime rule,
         string recognizedText,
         BitmapSource preview,
+        string ttsVoice,
         CancellationToken cancellationToken)
     {
         MonitorRuleConfig config = rule.Config;
@@ -154,7 +156,8 @@ public sealed class MonitorWorker
                 config.NotificationType,
                 config.WaveFilePath,
                 config.TtsText,
-                recognizedText);
+                recognizedText,
+                ttsVoice);
             rule.LastNotification = DateTimeOffset.UtcNow;
         }
 
